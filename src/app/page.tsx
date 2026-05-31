@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { motion } from 'framer-motion';
 import { Sidebar } from '@/components/Sidebar';
 import { MetricCard } from '@/components/MetricCard';
@@ -10,6 +11,7 @@ import { FounderPanel } from '@/components/FounderPanel';
 import { ExcelImport } from '@/components/ExcelImport';
 import { GoogleSheetsSync } from '@/components/GoogleSheetsSync';
 import { defaultTasks, defaultUpdates, defaultProjects, defaultSheets } from '@/lib/mock-data';
+import { addDailyUpdate, getDailyUpdates, getTasks, updateTask } from '@/lib/api';
 import type { Task, DailyUpdate, Project, Spreadsheet } from '@/lib/types';
 
 const INITIAL_TASKS = defaultTasks;
@@ -21,6 +23,59 @@ export default function Home() {
   const [updates, setUpdates] = useState<DailyUpdate[]>(INITIAL_UPDATES);
   const [projects] = useState<Project[]>(defaultProjects);
   const [sheets] = useState<Spreadsheet[]>(defaultSheets);
+  const { data: session, status } = useSession();
+  const [isLoading, setIsLoading] = useState(true);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadRemoteData = async () => {
+      try {
+        const taskResponse = await getTasks();
+        const updatesResponse = await getDailyUpdates();
+
+        if (taskResponse.success && taskResponse.data) {
+          setTasks(taskResponse.data);
+        }
+        if (updatesResponse.success && updatesResponse.data) {
+          setUpdates(updatesResponse.data);
+        }
+
+        setSyncError(null);
+      } catch (error) {
+        setSyncError('Live sync unavailable. Using local preview mode.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    loadRemoteData();
+  }, []);
+
+  const handleTaskUpdate = async (updatedTask: Task) => {
+    setTasks((current) => current.map((task) => (task.id === updatedTask.id ? updatedTask : task)));
+
+    try {
+      const response = await updateTask(updatedTask);
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to update task');
+      }
+    } catch (error) {
+      setSyncError('Unable to update task on Google Sheets. Changes are stored locally.');
+    }
+  };
+
+  const handleAddUpdate = async (update: DailyUpdate) => {
+    setUpdates((current) => [update, ...current]);
+
+    try {
+      const response = await addDailyUpdate(update);
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to create update');
+      }
+    } catch (error) {
+      setSyncError('Unable to save daily update to Google Sheets. It is saved locally for now.');
+    }
+  };
 
   const metrics = useMemo(() => {
     const pendingTasks = tasks.filter((task) => task.status === 'Pending').length;
@@ -30,9 +85,7 @@ export default function Home() {
     return { pendingTasks, dueToday, activeProjects, productivity };
   }, [projects, tasks]);
 
-  const handleTaskUpdate = (updatedTask: Task) => {
-    setTasks((current) => current.map((task) => (task.id === updatedTask.id ? updatedTask : task)));
-  };
+  const authenticated = status === 'authenticated';
 
   return (
     <div className="min-h-screen">
@@ -47,6 +100,12 @@ export default function Home() {
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300">
                   A lightweight startup operations hub for task flow, team updates, and Google Sheets sync.
                 </p>
+                {syncError ? <p className="mt-2 text-sm text-rose-300">{syncError}</p> : null}
+                {status === 'loading' ? <p className="mt-1 text-sm text-slate-400">Checking login state for Google Sheets sync...</p> : null}
+                {status === 'unauthenticated' ? (
+                  <p className="mt-1 text-sm text-slate-400">Sign in with Google to connect live Sheets sync when this dashboard goes live.</p>
+                ) : null}
+                {isLoading ? <p className="mt-1 text-sm text-slate-400">Loading live data from Google Sheets...</p> : null}
               </div>
               <div className="hidden rounded-3xl border border-white/10 bg-white/5 px-5 py-3 text-sm text-slate-200 shadow-soft sm:block">
                 Premium founder visibility, built for execution.
@@ -80,8 +139,8 @@ export default function Home() {
           </motion.section>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-            <DailyUpdates updates={updates} setUpdates={setUpdates} />
-            <GoogleSheetsSync sheets={sheets} />
+            <DailyUpdates updates={updates} setUpdates={setUpdates} onAddUpdate={handleAddUpdate} />
+            <GoogleSheetsSync sheets={sheets} gasUrl={process.env.NEXT_PUBLIC_GAS_BASE_URL} signedIn={authenticated} />
           </div>
         </main>
       </div>

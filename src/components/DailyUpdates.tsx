@@ -7,9 +7,10 @@ import type { DailyUpdate } from '@/lib/types';
 interface DailyUpdatesProps {
   updates: DailyUpdate[];
   setUpdates: React.Dispatch<React.SetStateAction<DailyUpdate[]>>;
+  onAddUpdate?: (update: DailyUpdate) => Promise<void>;
 }
 
-export function DailyUpdates({ updates, setUpdates }: DailyUpdatesProps) {
+export function DailyUpdates({ updates, setUpdates, onAddUpdate }: DailyUpdatesProps) {
   const [owner, setOwner] = useState('');
   const [today, setToday] = useState('');
   const [blockers, setBlockers] = useState('');
@@ -17,25 +18,29 @@ export function DailyUpdates({ updates, setUpdates }: DailyUpdatesProps) {
 
   const updatedOwners = useMemo(() => updates.map((update) => update.owner), [updates]);
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!owner || !today) return;
-    setUpdates((current) => [
-      {
-        id: `update-${Date.now()}`,
-        owner,
-        today,
-        blockers,
-        tomorrow,
-        updatedAt: new Date().toISOString().slice(0, 10),
-        completed: true
-      },
-      ...current
-    ]);
+
+    const newUpdate: DailyUpdate = {
+      id: `update-${Date.now()}`,
+      owner,
+      today,
+      blockers,
+      tomorrow,
+      updatedAt: new Date().toISOString().slice(0, 10),
+      completed: true
+    };
+
+    setUpdates((current) => [newUpdate, ...current]);
     setOwner('');
     setToday('');
     setBlockers('');
     setTomorrow('');
+
+    if (onAddUpdate) {
+      await onAddUpdate(newUpdate);
+    }
   };
 
   return (
