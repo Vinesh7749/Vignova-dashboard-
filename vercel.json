@@ -1,0 +1,8 @@
+{
+  "version": 3,
+  "buildCommand": "npm run build",
+  "outputDirectory": ".next",
+  "env": {
+    "NEXT_PUBLIC_GAS_BASE_URL": "@next_public_gas_base_url"
+  }
+}
